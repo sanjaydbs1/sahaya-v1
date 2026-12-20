@@ -3,7 +3,6 @@ package com.example.sahaya.widget
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.MediaStore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -57,21 +56,20 @@ private val ContactBg2 = Color(0xFFEDF5FA)
 private val SosRed = Color(0xFFD93025)
 private val SosWhite = Color(0xFFFFFFFF)
 
-private data class WidgetAppSpec(
-    val id: String,
-    val label: String,
-    val icon: String,
-    val accent: Color,
-    val bg: Color
+private val SLOT_COLORS = listOf(
+    Color(0xFF218838) to Color(0xFFEAF7EE), // Green
+    Color(0xFFE07A16) to Color(0xFFFFF3E6), // Orange
+    Color(0xFF8E24AA) to Color(0xFFF6ECFA), // Purple
+    Color(0xFFD81B60) to Color(0xFFFDECF2), // Magenta
+    Color(0xFF1565C0) to Color(0xFFEAF2FC), // Blue
+    Color(0xFF00695C) to Color(0xFFE0F2F1)  // Teal
 )
 
-private val ALL_WIDGET_APPS = listOf(
-    WidgetAppSpec("whatsapp", "WhatsApp", "💬", Color(0xFF218838), Color(0xFFEAF7EE)),
-    WidgetAppSpec("camera",   "Camera",   "📷", Color(0xFFE07A16), Color(0xFFFFF3E6)),
-    WidgetAppSpec("gallery",  "Gallery",  "🖼️", Color(0xFF8E24AA), Color(0xFFF6ECFA)),
-    WidgetAppSpec("youtube",  "YouTube",  "▶️", Color(0xFFD81B60), Color(0xFFFDECF2)),
-    WidgetAppSpec("phone",    "Phone",    "📞", Color(0xFF1565C0), Color(0xFFEAF2FC)),
-    WidgetAppSpec("uber",     "Uber",     "🚗", Color(0xFF00695C), Color(0xFFE0F2F1))
+private data class ResolvedWidgetApp(
+    val packageName: String,
+    val label: String,
+    val accent: Color,
+    val bg: Color
 )
 
 class SahayaGlanceWidget : GlanceAppWidget() {
@@ -82,49 +80,36 @@ class SahayaGlanceWidget : GlanceAppWidget() {
         val emergencyContact = dao.getEmergencyContactOnce()
         val settings = SahayaPreferences(context).settingsFlow.first()
 
+        val pm = context.packageManager
+        val resolvedApps = settings.enabledWidgetPackages.mapIndexedNotNull { index, pkg ->
+            val appInfo = try {
+                pm.getApplicationInfo(pkg, 0)
+            } catch (_: Exception) {
+                null
+            } ?: return@mapIndexedNotNull null
+            val label = pm.getApplicationLabel(appInfo).toString().trim().ifEmpty { pkg }
+            val (accent, bg) = SLOT_COLORS[index % SLOT_COLORS.size]
+            ResolvedWidgetApp(packageName = pkg, label = label, accent = accent, bg = bg)
+        }
+
         provideContent {
             SahayaWidgetContent(
                 context = context,
                 primaryContacts = primaryContacts,
                 emergencyContact = emergencyContact,
                 language = settings.promptLanguage,
-                enabledApps = settings.enabledWidgetApps
+                apps = resolvedApps
             )
         }
     }
 }
 
-private fun launchPackageOrFallback(
-    context: Context,
-    packageNames: List<String>,
-    fallbackIntent: Intent
-): Intent {
-    val pm = context.packageManager
-    for (pkg in packageNames) {
-        val launchIntent = pm.getLaunchIntentForPackage(pkg)
-        if (launchIntent != null) return launchIntent
+private fun launchIntentFor(context: Context, packageName: String, setupIntent: Intent): Intent {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: setupIntent
+    return intent.apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
-    return fallbackIntent
 }
-
-private fun intentForApp(context: Context, appId: String, setupIntent: Intent): Intent =
-    when (appId) {
-        "whatsapp" -> launchPackageOrFallback(context, listOf("com.whatsapp", "com.whatsapp.w4b"), setupIntent)
-        "camera" -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-        "gallery" -> Intent(Intent.ACTION_VIEW).apply { type = "image/*" }
-        "youtube" -> launchPackageOrFallback(
-            context,
-            listOf("com.google.android.youtube"),
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"))
-        )
-        "phone" -> Intent(Intent.ACTION_DIAL)
-        "uber" -> launchPackageOrFallback(
-            context,
-            listOf("com.ubercab"),
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://m.uber.com"))
-        )
-        else -> setupIntent
-    }
 
 private fun initialsFor(name: String): String {
     val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -141,14 +126,14 @@ private fun SahayaWidgetContent(
     primaryContacts: List<TrustedContact>,
     emergencyContact: TrustedContact?,
     language: PromptLanguage,
-    enabledApps: Set<String>
+    apps: List<ResolvedWidgetApp>
 ) {
     val setupIntent = Intent(context, MainActivity::class.java).apply {
         data = Uri.parse("sahaya://main/setup")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 
-    val activeApps = ALL_WIDGET_APPS.filter { it.id in enabledApps }
-    val isCompact = activeApps.size > 4
+    val isCompact = apps.size > 4
 
     val sosAction: Action = if (emergencyContact != null) {
         actionStartActivity(
@@ -159,7 +144,9 @@ private fun SahayaWidgetContent(
                 phoneNumber = emergencyContact.phoneNumber,
                 isEmergency = true,
                 language = language
-            )
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
         )
     } else {
         actionStartActivity(setupIntent)
@@ -174,18 +161,13 @@ private fun SahayaWidgetContent(
         verticalAlignment = Alignment.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header row
         Row(
             modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "● Sahaya",
-                style = TextStyle(
-                    color = ColorProvider(TextDark),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
+                style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold),
                 modifier = GlanceModifier.defaultWeight()
             )
             Box(
@@ -197,68 +179,44 @@ private fun SahayaWidgetContent(
             ) {
                 Text(
                     text = "100% Offline",
-                    style = TextStyle(
-                        color = ColorProvider(TextDark),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    style = TextStyle(color = ColorProvider(TextDark), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 )
             }
         }
 
         Spacer(modifier = GlanceModifier.height(6.dp))
 
-        // QUICK CALL header
         Row(
             modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "QUICK CALL",
-                style = TextStyle(
-                    color = ColorProvider(TextMuted),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
+                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold),
                 modifier = GlanceModifier.defaultWeight()
             )
             Text(
                 text = "1-TAP DIRECT DIAL",
-                style = TextStyle(
-                    color = ColorProvider(TextMuted),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             )
         }
 
         Spacer(modifier = GlanceModifier.height(6.dp))
 
-        // Top 3 Quick Call Contacts
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(88.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            QuickCallCard(
-                context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0,
-                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
-            )
+            QuickCallCard(context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
             Spacer(modifier = GlanceModifier.width(8.dp))
-            QuickCallCard(
-                context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1,
-                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
-            )
+            QuickCallCard(context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
             Spacer(modifier = GlanceModifier.width(8.dp))
-            QuickCallCard(
-                context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2,
-                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
-            )
+            QuickCallCard(context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
         }
 
         Spacer(modifier = GlanceModifier.height(10.dp))
 
-        // Dynamic App Grid: 1-4 apps = large 2x2 stacked tiles; 5-6 apps = compact 2x3 horizontal pills
-        if (activeApps.isEmpty()) {
+        if (apps.isEmpty()) {
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
@@ -270,39 +228,31 @@ private fun SahayaWidgetContent(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Tap to enable apps in Sahaya Settings",
-                    style = TextStyle(
-                        color = ColorProvider(TextMuted),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
+                    text = "Tap to choose apps installed on this phone",
+                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 )
             }
         } else {
-            val rows = activeApps.chunked(2)
-            rows.forEachIndexed { rowIndex, rowItems ->
-                if (rowIndex > 0) {
-                    Spacer(modifier = GlanceModifier.height(8.dp))
-                }
+            apps.chunked(2).forEachIndexed { rowIndex, rowItems ->
+                if (rowIndex > 0) Spacer(modifier = GlanceModifier.height(8.dp))
                 Row(
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val left = rowItems[0]
                     AppTile(
-                        spec = left,
+                        app = left,
                         isCompact = isCompact,
-                        onClick = actionStartActivity(intentForApp(context, left.id, setupIntent)),
+                        onClick = actionStartActivity(launchIntentFor(context, left.packageName, setupIntent)),
                         modifier = GlanceModifier.defaultWeight().fillMaxHeight()
                     )
                     Spacer(modifier = GlanceModifier.width(8.dp))
                     if (rowItems.size > 1) {
                         val right = rowItems[1]
                         AppTile(
-                            spec = right,
+                            app = right,
                             isCompact = isCompact,
-                            onClick = actionStartActivity(intentForApp(context, right.id, setupIntent)),
+                            onClick = actionStartActivity(launchIntentFor(context, right.packageName, setupIntent)),
                             modifier = GlanceModifier.defaultWeight().fillMaxHeight()
                         )
                     } else {
@@ -314,7 +264,6 @@ private fun SahayaWidgetContent(
 
         Spacer(modifier = GlanceModifier.height(10.dp))
 
-        // Compact single-line SOS strip
         Box(
             modifier = GlanceModifier
                 .fillMaxWidth()
@@ -332,12 +281,7 @@ private fun SahayaWidgetContent(
                     "🛡 SOS • Emergency Call (asks first)"
                 },
                 maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(SosWhite),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+                style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             )
         }
     }
@@ -362,7 +306,9 @@ private fun QuickCallCard(
                 phoneNumber = contact.phoneNumber,
                 isEmergency = contact.isEmergency,
                 language = language
-            )
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
         )
     } else {
         actionStartActivity(setupIntent)
@@ -386,42 +332,24 @@ private fun QuickCallCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = GlanceModifier
-                    .size(32.dp)
-                    .background(borderColor)
-                    .cornerRadius(16.dp),
+                modifier = GlanceModifier.size(32.dp).background(borderColor).cornerRadius(16.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (contact != null) initialsFor(contact.displayName) else "+",
-                    style = TextStyle(
-                        color = ColorProvider(SosWhite),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
+                    style = TextStyle(color = ColorProvider(SosWhite), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 )
             }
             Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
                 text = contact?.displayName ?: "Add",
                 maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(TextDark),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+                style = TextStyle(color = ColorProvider(TextDark), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             )
             Text(
                 text = if (contact != null) "CALL NOW" else "SETUP",
                 maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(TextMuted),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             )
         }
     }
@@ -429,14 +357,14 @@ private fun QuickCallCard(
 
 @Composable
 private fun AppTile(
-    spec: WidgetAppSpec,
+    app: ResolvedWidgetApp,
     isCompact: Boolean,
     onClick: Action,
     modifier: GlanceModifier
 ) {
     Box(
         modifier = modifier
-            .background(spec.accent)
+            .background(app.accent)
             .cornerRadius(if (isCompact) 16.dp else 18.dp)
             .padding(2.dp)
             .clickable(onClick),
@@ -446,66 +374,51 @@ private fun AppTile(
             Row(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(spec.bg)
+                    .background(app.bg)
                     .cornerRadius(14.dp)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = GlanceModifier
-                        .size(32.dp)
-                        .background(spec.accent)
-                        .cornerRadius(10.dp),
+                    modifier = GlanceModifier.size(32.dp).background(app.accent).cornerRadius(10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = spec.icon,
-                        style = TextStyle(fontSize = 16.sp, textAlign = TextAlign.Center)
+                        text = initialsFor(app.label),
+                        style = TextStyle(color = ColorProvider(SosWhite), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     )
                 }
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 Text(
-                    text = spec.label,
+                    text = app.label,
                     maxLines = 1,
-                    style = TextStyle(
-                        color = ColorProvider(TextDark),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    style = TextStyle(color = ColorProvider(TextDark), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 )
             }
         } else {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(spec.bg)
+                    .background(app.bg)
                     .cornerRadius(16.dp)
                     .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = GlanceModifier
-                        .size(42.dp)
-                        .background(spec.accent)
-                        .cornerRadius(13.dp),
+                    modifier = GlanceModifier.size(42.dp).background(app.accent).cornerRadius(13.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = spec.icon,
-                        style = TextStyle(fontSize = 21.sp, textAlign = TextAlign.Center)
+                        text = initialsFor(app.label),
+                        style = TextStyle(color = ColorProvider(SosWhite), fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     )
                 }
                 Spacer(modifier = GlanceModifier.height(6.dp))
                 Text(
-                    text = spec.label,
+                    text = app.label,
                     maxLines = 1,
-                    style = TextStyle(
-                        color = ColorProvider(TextDark),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
+                    style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 )
             }
         }

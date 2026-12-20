@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.sahaya.ui.confirm.PromptLanguage
 import kotlinx.coroutines.flow.Flow
@@ -19,12 +18,8 @@ private val Context.sahayaDataStore: DataStore<Preferences> by preferencesDataSt
 data class SahayaSettings(
     val promptLanguage: PromptLanguage = PromptLanguage.EN,
     val useDirectCall: Boolean = false,
-    val enabledWidgetApps: Set<String> = DEFAULT_WIDGET_APPS
-) {
-    companion object {
-        val DEFAULT_WIDGET_APPS = setOf("whatsapp", "camera", "gallery", "youtube")
-    }
-}
+    val enabledWidgetPackages: List<String> = emptyList()
+)
 
 class SahayaPreferences(private val context: Context) {
 
@@ -32,10 +27,17 @@ class SahayaPreferences(private val context: Context) {
 
     val settingsFlow: Flow<SahayaSettings> = appContext.sahayaDataStore.data.map { prefs ->
         val languageCode = prefs[KEY_PROMPT_LANGUAGE] ?: PromptLanguage.EN.code
+        val rawPackages = prefs[KEY_ENABLED_WIDGET_PACKAGES].orEmpty()
+        val packages = rawPackages
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(6)
         SahayaSettings(
             promptLanguage = PromptLanguage.fromCode(languageCode),
             useDirectCall = prefs[KEY_USE_DIRECT_CALL] ?: false,
-            enabledWidgetApps = prefs[KEY_ENABLED_WIDGET_APPS] ?: SahayaSettings.DEFAULT_WIDGET_APPS
+            enabledWidgetPackages = packages
         )
     }
 
@@ -51,21 +53,29 @@ class SahayaPreferences(private val context: Context) {
         }
     }
 
-    suspend fun toggleWidgetApp(appId: String, enabled: Boolean) {
+    suspend fun toggleWidgetPackage(packageName: String, enabled: Boolean) {
         appContext.sahayaDataStore.edit { prefs ->
-            val current = (prefs[KEY_ENABLED_WIDGET_APPS] ?: SahayaSettings.DEFAULT_WIDGET_APPS).toMutableSet()
+            val current = prefs[KEY_ENABLED_WIDGET_PACKAGES]
+                .orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableList()
+
             if (enabled) {
-                current.add(appId)
+                if (packageName !in current && current.size < 6) {
+                    current.add(packageName)
+                }
             } else {
-                current.remove(appId)
+                current.remove(packageName)
             }
-            prefs[KEY_ENABLED_WIDGET_APPS] = current
+            prefs[KEY_ENABLED_WIDGET_PACKAGES] = current.joinToString(",")
         }
     }
 
     companion object {
         private val KEY_PROMPT_LANGUAGE = stringPreferencesKey("prompt_language")
         private val KEY_USE_DIRECT_CALL = booleanPreferencesKey("use_direct_call")
-        private val KEY_ENABLED_WIDGET_APPS = stringSetPreferencesKey("enabled_widget_apps")
+        private val KEY_ENABLED_WIDGET_PACKAGES = stringPreferencesKey("enabled_widget_packages")
     }
 }
