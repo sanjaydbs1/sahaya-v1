@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,6 +77,24 @@ import com.example.sahaya.ui.theme.SahayaTheme
 import com.example.sahaya.ui.theme.SahayaWhite
 import com.example.sahaya.widget.SahayaGlanceWidget
 import kotlinx.coroutines.launch
+
+private data class WidgetAppOption(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val icon: String,
+    val accent: Color,
+    val bg: Color
+)
+
+private val WIDGET_APP_OPTIONS = listOf(
+    WidgetAppOption("whatsapp", "WhatsApp", "Family chats & video calls", "💬", Color(0xFF218838), Color(0xFFEAF7EE)),
+    WidgetAppOption("camera",   "Camera",   "Take photos & video",        "📷", Color(0xFFE07A16), Color(0xFFFFF3E6)),
+    WidgetAppOption("gallery",  "Gallery",  "View saved photos",          "🖼️", Color(0xFF8E24AA), Color(0xFFF6ECFA)),
+    WidgetAppOption("youtube",  "YouTube",  "Videos & music",             "▶️", Color(0xFFD81B60), Color(0xFFFDECF2)),
+    WidgetAppOption("phone",    "Phone",    "Keypad & call history",      "📞", Color(0xFF1565C0), Color(0xFFEAF2FC)),
+    WidgetAppOption("uber",     "Uber",     "Book rides easily",          "🚗", Color(0xFF00695C), Color(0xFFE0F2F1))
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -109,6 +130,12 @@ class MainActivity : ComponentActivity() {
                     onToggleDirectCall = { enabled ->
                         coroutineScope.launch {
                             preferences.setUseDirectCall(enabled)
+                        }
+                    },
+                    onToggleWidgetApp = { appId, enabled ->
+                        coroutineScope.launch {
+                            preferences.toggleWidgetApp(appId, enabled)
+                            SahayaGlanceWidget().updateAll(context)
                         }
                     },
                     onSaveContact = { contact ->
@@ -164,6 +191,7 @@ private fun CaregiverSetupScreen(
     onDismissSpeakPlaceholder: () -> Unit,
     onSelectLanguage: (PromptLanguage) -> Unit,
     onToggleDirectCall: (Boolean) -> Unit,
+    onToggleWidgetApp: (String, Boolean) -> Unit,
     onSaveContact: (TrustedContact) -> Unit,
     onDeleteContact: (TrustedContact) -> Unit,
     onTestConfirmationCard: (TrustedContact) -> Unit
@@ -262,6 +290,13 @@ private fun CaregiverSetupScreen(
             }
 
             item {
+                WidgetAppsCard(
+                    enabledApps = settings.enabledWidgetApps,
+                    onToggleApp = onToggleWidgetApp
+                )
+            }
+
+            item {
                 SettingsCard(
                     settings = settings,
                     onSelectLanguage = onSelectLanguage,
@@ -304,7 +339,7 @@ private fun CaregiverSetupScreen(
 
             item {
                 Text(
-                    text = "Trusted Contacts (${contacts.size}) • Widget tiles: $primaryCount / 4",
+                    text = "Trusted Contacts (${contacts.size}) • Widget tiles: $primaryCount / 3",
                     color = SahayaLightTile,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold
@@ -319,7 +354,7 @@ private fun CaregiverSetupScreen(
                         color = SahayaLightTile
                     ) {
                         Text(
-                            text = "No trusted contacts yet. Add contacts here and mark up to 4 as Primary Widget Tiles.",
+                            text = "No trusted contacts yet. Add contacts here and mark up to 3 as Primary Widget Tiles.",
                             color = SahayaOnLightMuted,
                             fontSize = 20.sp,
                             modifier = Modifier.padding(20.dp)
@@ -355,6 +390,122 @@ private fun CaregiverSetupScreen(
                 editorVisible = false
             }
         )
+    }
+}
+
+@Composable
+private fun WidgetAppsCard(
+    enabledApps: Set<String>,
+    onToggleApp: (String, Boolean) -> Unit
+) {
+    val activeCount = WIDGET_APP_OPTIONS.count { it.id in enabledApps }
+    val isCompact = activeCount > 4
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = SahayaWhite
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "My Home Widget Apps",
+                    color = SahayaOnLight,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF1C6BA0)
+                ) {
+                    Text(
+                        text = "$activeCount/6",
+                        color = SahayaWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFFEAF2F4)
+            ) {
+                Text(
+                    text = if (isCompact) {
+                        "Layout: Compact 2×3 pills (5–6 apps enabled)"
+                    } else {
+                        "Layout: Large 2×2 tiles (best for readability)"
+                    },
+                    color = SahayaOnLight,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            WIDGET_APP_OPTIONS.forEach { app ->
+                val isEnabled = app.id in enabledApps
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isEnabled) app.bg else Color(0xFFF7F9FA),
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (isEnabled) app.accent else Color(0xFFDCE5E9)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(app.accent, RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = app.icon, fontSize = 19.sp)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.name,
+                                color = SahayaOnLight,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = app.subtitle,
+                                color = SahayaOnLightMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Switch(
+                            checked = isEnabled,
+                            onCheckedChange = { checked -> onToggleApp(app.id, checked) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = SahayaWhite,
+                                checkedTrackColor = app.accent,
+                                uncheckedThumbColor = SahayaDarkTeal,
+                                uncheckedTrackColor = SahayaSoftDivider
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -704,7 +855,7 @@ private fun ContactEditorDialog(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Up to 4 shown on widget",
+                            text = "Up to 3 shown on widget",
                             color = SahayaOnLightMuted,
                             fontSize = 16.sp
                         )

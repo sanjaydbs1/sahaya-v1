@@ -3,6 +3,7 @@ package com.example.sahaya.widget
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -40,12 +42,37 @@ import com.example.sahaya.ui.confirm.ConfirmationActivity
 import com.example.sahaya.ui.confirm.PromptLanguage
 import kotlinx.coroutines.flow.first
 
-private val WidgetDarkTeal = Color(0xFF0F3D3E)
-private val WidgetLightTile = Color(0xFFF4F7F7)
-private val WidgetOnLight = Color(0xFF0A2A2B)
-private val WidgetSosRed = Color(0xFFB3261E)
-private val WidgetWhite = Color(0xFFFFFFFF)
-private val WidgetMutedSlot = Color(0xFF1A585A)
+private val CardWhite = Color(0xFFFFFFFF)
+private val TextDark = Color(0xFF14222B)
+private val TextMuted = Color(0xFF5A6B75)
+private val OfflinePillBg = Color(0xFFEAF2F4)
+
+private val ContactBorder0 = Color(0xFF6F5643)
+private val ContactBg0 = Color(0xFFF6F2EF)
+private val ContactBorder1 = Color(0xFF4943A6)
+private val ContactBg1 = Color(0xFFF1F0FA)
+private val ContactBorder2 = Color(0xFF1C6BA0)
+private val ContactBg2 = Color(0xFFEDF5FA)
+
+private val SosRed = Color(0xFFD93025)
+private val SosWhite = Color(0xFFFFFFFF)
+
+private data class WidgetAppSpec(
+    val id: String,
+    val label: String,
+    val icon: String,
+    val accent: Color,
+    val bg: Color
+)
+
+private val ALL_WIDGET_APPS = listOf(
+    WidgetAppSpec("whatsapp", "WhatsApp", "💬", Color(0xFF218838), Color(0xFFEAF7EE)),
+    WidgetAppSpec("camera",   "Camera",   "📷", Color(0xFFE07A16), Color(0xFFFFF3E6)),
+    WidgetAppSpec("gallery",  "Gallery",  "🖼️", Color(0xFF8E24AA), Color(0xFFF6ECFA)),
+    WidgetAppSpec("youtube",  "YouTube",  "▶️", Color(0xFFD81B60), Color(0xFFFDECF2)),
+    WidgetAppSpec("phone",    "Phone",    "📞", Color(0xFF1565C0), Color(0xFFEAF2FC)),
+    WidgetAppSpec("uber",     "Uber",     "🚗", Color(0xFF00695C), Color(0xFFE0F2F1))
+)
 
 class SahayaGlanceWidget : GlanceAppWidget() {
 
@@ -60,9 +87,51 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                 context = context,
                 primaryContacts = primaryContacts,
                 emergencyContact = emergencyContact,
-                language = settings.promptLanguage
+                language = settings.promptLanguage,
+                enabledApps = settings.enabledWidgetApps
             )
         }
+    }
+}
+
+private fun launchPackageOrFallback(
+    context: Context,
+    packageNames: List<String>,
+    fallbackIntent: Intent
+): Intent {
+    val pm = context.packageManager
+    for (pkg in packageNames) {
+        val launchIntent = pm.getLaunchIntentForPackage(pkg)
+        if (launchIntent != null) return launchIntent
+    }
+    return fallbackIntent
+}
+
+private fun intentForApp(context: Context, appId: String, setupIntent: Intent): Intent =
+    when (appId) {
+        "whatsapp" -> launchPackageOrFallback(context, listOf("com.whatsapp", "com.whatsapp.w4b"), setupIntent)
+        "camera" -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        "gallery" -> Intent(Intent.ACTION_VIEW).apply { type = "image/*" }
+        "youtube" -> launchPackageOrFallback(
+            context,
+            listOf("com.google.android.youtube"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"))
+        )
+        "phone" -> Intent(Intent.ACTION_DIAL)
+        "uber" -> launchPackageOrFallback(
+            context,
+            listOf("com.ubercab"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://m.uber.com"))
+        )
+        else -> setupIntent
+    }
+
+private fun initialsFor(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return when {
+        parts.isEmpty() -> "?"
+        parts.size == 1 -> parts[0].take(2).uppercase()
+        else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
     }
 }
 
@@ -71,15 +140,16 @@ private fun SahayaWidgetContent(
     context: Context,
     primaryContacts: List<TrustedContact>,
     emergencyContact: TrustedContact?,
-    language: PromptLanguage
+    language: PromptLanguage,
+    enabledApps: Set<String>
 ) {
-    val speakIntent = Intent(context, MainActivity::class.java).apply {
-        data = Uri.parse("sahaya://main/speak")
-        putExtra(MainActivity.EXTRA_OPEN_SPEAK_PLACEHOLDER, true)
-    }
     val setupIntent = Intent(context, MainActivity::class.java).apply {
         data = Uri.parse("sahaya://main/setup")
     }
+
+    val activeApps = ALL_WIDGET_APPS.filter { it.id in enabledApps }
+    val isCompact = activeApps.size > 4
+
     val sosAction: Action = if (emergencyContact != null) {
         actionStartActivity(
             ConfirmationActivity.createIntent(
@@ -98,178 +168,346 @@ private fun SahayaWidgetContent(
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(WidgetDarkTeal)
-            .cornerRadius(20.dp)
+            .background(CardWhite)
+            .cornerRadius(24.dp)
             .padding(12.dp),
         verticalAlignment = Alignment.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Row 1: Speak placeholder + SOS button
+        // Header row
         Row(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .height(60.dp),
+            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            WidgetTileButton(
-                label = "\uD83C\uDF99 Speak",
-                backgroundColor = WidgetLightTile,
-                textColor = WidgetOnLight,
-                onClick = actionStartActivity(speakIntent),
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .height(60.dp)
+            Text(
+                text = "● Sahaya",
+                style = TextStyle(
+                    color = ColorProvider(TextDark),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                modifier = GlanceModifier.defaultWeight()
             )
-            Spacer(modifier = GlanceModifier.width(10.dp))
-            WidgetTileButton(
-                label = if (emergencyContact != null) "SOS" else "Set SOS",
-                backgroundColor = WidgetSosRed,
-                textColor = WidgetWhite,
-                onClick = sosAction,
+            Box(
                 modifier = GlanceModifier
-                    .defaultWeight()
-                    .height(60.dp)
+                    .background(OfflinePillBg)
+                    .cornerRadius(12.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "100% Offline",
+                    style = TextStyle(
+                        color = ColorProvider(TextDark),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = GlanceModifier.height(6.dp))
+
+        // QUICK CALL header
+        Row(
+            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "QUICK CALL",
+                style = TextStyle(
+                    color = ColorProvider(TextMuted),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                modifier = GlanceModifier.defaultWeight()
+            )
+            Text(
+                text = "1-TAP DIRECT DIAL",
+                style = TextStyle(
+                    color = ColorProvider(TextMuted),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
+
+        Spacer(modifier = GlanceModifier.height(6.dp))
+
+        // Top 3 Quick Call Contacts
+        Row(
+            modifier = GlanceModifier.fillMaxWidth().height(88.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QuickCallCard(
+                context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0,
+                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
+            )
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            QuickCallCard(
+                context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1,
+                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
+            )
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            QuickCallCard(
+                context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2,
+                language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight()
             )
         }
 
         Spacer(modifier = GlanceModifier.height(10.dp))
 
-        if (primaryContacts.isEmpty()) {
-            WidgetTileButton(
-                label = "Tap to add trusted contacts",
-                backgroundColor = WidgetLightTile,
-                textColor = WidgetOnLight,
-                onClick = actionStartActivity(setupIntent),
+        // Dynamic App Grid: 1-4 apps = large 2x2 stacked tiles; 5-6 apps = compact 2x3 horizontal pills
+        if (activeApps.isEmpty()) {
+            Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .defaultWeight()
-            )
-        } else {
-            val slot0 = primaryContacts.getOrNull(0)
-            val slot1 = primaryContacts.getOrNull(1)
-            val slot2 = primaryContacts.getOrNull(2)
-            val slot3 = primaryContacts.getOrNull(3)
-
-            // Contact Row 1 (tiles 1 & 2)
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .defaultWeight(),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(OfflinePillBg)
+                    .cornerRadius(16.dp)
+                    .clickable(actionStartActivity(setupIntent))
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
             ) {
-                ContactSlot(
-                    context = context,
-                    contact = slot0,
-                    language = language,
-                    setupIntent = setupIntent,
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight()
-                )
-                Spacer(modifier = GlanceModifier.width(10.dp))
-                ContactSlot(
-                    context = context,
-                    contact = slot1,
-                    language = language,
-                    setupIntent = setupIntent,
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight()
+                Text(
+                    text = "Tap to enable apps in Sahaya Settings",
+                    style = TextStyle(
+                        color = ColorProvider(TextMuted),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
                 )
             }
-
-            if (slot2 != null || slot3 != null) {
-                Spacer(modifier = GlanceModifier.height(10.dp))
-                // Contact Row 2 (tiles 3 & 4)
+        } else {
+            val rows = activeApps.chunked(2)
+            rows.forEachIndexed { rowIndex, rowItems ->
+                if (rowIndex > 0) {
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+                }
                 Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .defaultWeight(),
+                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ContactSlot(
-                        context = context,
-                        contact = slot2,
-                        language = language,
-                        setupIntent = setupIntent,
+                    val left = rowItems[0]
+                    AppTile(
+                        spec = left,
+                        isCompact = isCompact,
+                        onClick = actionStartActivity(intentForApp(context, left.id, setupIntent)),
                         modifier = GlanceModifier.defaultWeight().fillMaxHeight()
                     )
-                    Spacer(modifier = GlanceModifier.width(10.dp))
-                    ContactSlot(
-                        context = context,
-                        contact = slot3,
-                        language = language,
-                        setupIntent = setupIntent,
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight()
-                    )
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    if (rowItems.size > 1) {
+                        val right = rowItems[1]
+                        AppTile(
+                            spec = right,
+                            isCompact = isCompact,
+                            onClick = actionStartActivity(intentForApp(context, right.id, setupIntent)),
+                            modifier = GlanceModifier.defaultWeight().fillMaxHeight()
+                        )
+                    } else {
+                        Spacer(modifier = GlanceModifier.defaultWeight())
+                    }
                 }
             }
+        }
+
+        Spacer(modifier = GlanceModifier.height(10.dp))
+
+        // Compact single-line SOS strip
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .background(SosRed)
+                .cornerRadius(14.dp)
+                .clickable(sosAction)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (emergencyContact != null) {
+                    "🛡 SOS • ${emergencyContact.displayName} (asks first)"
+                } else {
+                    "🛡 SOS • Emergency Call (asks first)"
+                },
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(SosWhite),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            )
         }
     }
 }
 
 @Composable
-private fun ContactSlot(
+private fun QuickCallCard(
     context: Context,
     contact: TrustedContact?,
+    borderColor: Color,
+    bgColor: Color,
     language: PromptLanguage,
     setupIntent: Intent,
     modifier: GlanceModifier
 ) {
-    if (contact != null) {
-        val label = if (contact.isEmergency) {
-            "SOS • ${contact.displayName}"
-        } else {
-            contact.displayName
-        }
-        WidgetTileButton(
-            label = label,
-            backgroundColor = WidgetLightTile,
-            textColor = WidgetOnLight,
-            onClick = actionStartActivity(
-                ConfirmationActivity.createIntent(
-                    context = context,
-                    contactId = contact.id,
-                    contactName = contact.displayName,
-                    phoneNumber = contact.phoneNumber,
-                    isEmergency = contact.isEmergency,
-                    language = language
-                )
-            ),
-            modifier = modifier
+    val action = if (contact != null) {
+        actionStartActivity(
+            ConfirmationActivity.createIntent(
+                context = context,
+                contactId = contact.id,
+                contactName = contact.displayName,
+                phoneNumber = contact.phoneNumber,
+                isEmergency = contact.isEmergency,
+                language = language
+            )
         )
     } else {
-        WidgetTileButton(
-            label = "+ Add",
-            backgroundColor = WidgetMutedSlot,
-            textColor = WidgetLightTile,
-            onClick = actionStartActivity(setupIntent),
-            modifier = modifier
-        )
+        actionStartActivity(setupIntent)
+    }
+
+    Box(
+        modifier = modifier
+            .background(borderColor)
+            .cornerRadius(16.dp)
+            .padding(2.dp)
+            .clickable(action),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(bgColor)
+                .cornerRadius(14.dp)
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .size(32.dp)
+                    .background(borderColor)
+                    .cornerRadius(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (contact != null) initialsFor(contact.displayName) else "+",
+                    style = TextStyle(
+                        color = ColorProvider(SosWhite),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(
+                text = contact?.displayName ?: "Add",
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(TextDark),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            )
+            Text(
+                text = if (contact != null) "CALL NOW" else "SETUP",
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(TextMuted),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            )
+        }
     }
 }
 
 @Composable
-private fun WidgetTileButton(
-    label: String,
-    backgroundColor: Color,
-    textColor: Color,
+private fun AppTile(
+    spec: WidgetAppSpec,
+    isCompact: Boolean,
     onClick: Action,
     modifier: GlanceModifier
 ) {
     Box(
         modifier = modifier
-            .background(backgroundColor)
-            .cornerRadius(16.dp)
-            .clickable(onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(spec.accent)
+            .cornerRadius(if (isCompact) 16.dp else 18.dp)
+            .padding(2.dp)
+            .clickable(onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            maxLines = 2,
-            style = TextStyle(
-                color = ColorProvider(textColor),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-        )
+        if (isCompact) {
+            Row(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(spec.bg)
+                    .cornerRadius(14.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(32.dp)
+                        .background(spec.accent)
+                        .cornerRadius(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = spec.icon,
+                        style = TextStyle(fontSize = 16.sp, textAlign = TextAlign.Center)
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Text(
+                    text = spec.label,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(TextDark),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+        } else {
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(spec.bg)
+                    .cornerRadius(16.dp)
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(42.dp)
+                        .background(spec.accent)
+                        .cornerRadius(13.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = spec.icon,
+                        style = TextStyle(fontSize = 21.sp, textAlign = TextAlign.Center)
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(6.dp))
+                Text(
+                    text = spec.label,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(TextDark),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
+        }
     }
 }
