@@ -3,103 +3,333 @@ package com.example.sahaya.widget
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
-import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.core.graphics.drawable.toBitmap
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
-import androidx.glance.currentState
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.layout.padding
-import androidx.glance.layout.size
-import androidx.glance.layout.width
-import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.example.sahaya.MainActivity
-import com.example.sahaya.data.SahayaDatabase
-import com.example.sahaya.data.SahayaPreferences
-import com.example.sahaya.data.TrustedContact
-import com.example.sahaya.ui.confirm.ConfirmationActivity
-import com.example.sahaya.ui.confirm.PromptLanguage
-import com.example.sahaya.ui.sms.SmsReaderActivity
+import com.example.sahaya.CaregiverSetupActivity
+import com.example.sahaya.ConfirmationActivity
+import com.example.sahaya.R
+import com.example.sahaya.SmsReaderActivity
+import com.example.sahaya.data.QuickContact
+import com.example.sahaya.data.SahayaDataStore
 import kotlinx.coroutines.flow.first
+import java.io.File
 
-private val CardWhite = Color(0xFFFFFFFF)
-private val TextDark = Color(0xFF14222B)
-private val TextMuted = Color(0xFF5A6B75)
-private val OfflinePillBg = Color(0xFFEAF2F4)
+class SahayaGlanceWidget : GlanceAppWidget() {
 
-private val TorchOffBg = Color(0xFF14222B)
-private val TorchOffText = Color(0xFFFFFFFF)
-private val TorchOnBg = Color(0xFFF59E0B)
-private val TorchOnText = Color(0xFF14222B)
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val prefs = SahayaDataStore.load(context).first()
+        val quickContacts = prefs.quickContacts.take(3)
+        val selectedApps = prefs.selectedApps.take(3)
+        val isTorchOn = TorchController.isTorchOn
 
-private val SmsBorder = Color(0xFF0F3D3E)
-private val SmsBg = Color(0xFFE6F0F0)
+        provideContent {
+            GlanceTheme {
+                WidgetContent(
+                    context = context,
+                    quickContacts = quickContacts,
+                    selectedApps = selectedApps,
+                    isTorchOn = isTorchOn
+                )
+            }
+        }
+    }
 
-private val ContactBorder0 = Color(0xFF6F5643)
-private val ContactBg0 = Color(0xFFF6F2EF)
-private val ContactBorder1 = Color(0xFF4943A6)
-private val ContactBg1 = Color(0xFFF1F0FA)
-private val ContactBorder2 = Color(0xFF1C6BA0)
-private val ContactBg2 = Color(0xFFEDF5FA)
+    @Composable
+    private fun WidgetContent(
+        context: Context,
+        quickContacts: List<QuickContact>,
+        selectedApps: List<Pair<String, String>>, // packageName to label
+        isTorchOn: Boolean
+    ) {
+        val setupIntent = Intent(context, CaregiverSetupActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-private val SosRed = Color(0xFFD93025)
-private val SosWhite = Color(0xFFFFFFFF)
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(Color(0xFF0A1B1E)) // 100% solid dark teal base
+                .cornerRadius(20.dp)
+                .padding(14.dp)
+        ) {
+            // 1. TOP ROW: Time Only + Elder-Friendly Torch Switch
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Live TextClock (Time only, updates natively with zero battery drain)
+                val clockViews = RemoteViews(context.packageName, R.layout.widget_clock_only)
+                Box(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(actionStartActivity(setupIntent))
+                ) {
+                    AndroidRemoteViews(remoteViews = clockViews)
+                }
 
-private val SLOT_COLORS = listOf(
-    Color(0xFF218838) to Color(0xFFEAF7EE), // Green
-    Color(0xFFE07A16) to Color(0xFFFFF3E6), // Orange
-    Color(0xFF8E24AA) to Color(0xFFF6ECFA), // Purple
-    Color(0xFFD81B60) to Color(0xFFFDECF2), // Magenta
-    Color(0xFF1565C0) to Color(0xFFEAF2FC), // Blue
-    Color(0xFF00695C) to Color(0xFFE0F2F1)  // Teal
-)
+                // Oversized Torch Bar
+                val torchBg = if (isTorchOn) Color(0xFFF59E0B) else Color(0xFF14222B)
+                val torchFg = if (isTorchOn) Color(0xFF0D1B1E) else Color.White
+                Row(
+                    modifier = GlanceModifier
+                        .height(56.dp)
+                        .background(torchBg)
+                        .cornerRadius(16.dp)
+                        .padding(horizontal = 16.dp)
+                        .clickable(actionRunCallback<ToggleTorchAction>()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (isTorchOn) "🔦 TORCH: ON" else "🔦 TORCH: OFF",
+                        style = TextStyle(
+                            color = ColorProvider(torchFg),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+            }
 
-private val TORCH_ON_KEY = booleanPreferencesKey("torch_on")
+            // 2. DYNAMIC QUICK CALL ROW (1-3 contacts, hide blanks)
+            if (quickContacts.isNotEmpty()) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    quickContacts.forEachIndexed { index, contact ->
+                        val callIntent = Intent(context, ConfirmationActivity::class.java).apply {
+                            putExtra("CONTACT_NAME", contact.name)
+                            putExtra("CONTACT_NUMBER", contact.number)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val photoBitmap: Bitmap? = contact.photoPath?.let { path ->
+                            val file = File(path)
+                            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                        }
 
-private data class ResolvedWidgetApp(
-    val packageName: String,
-    val label: String,
-    val accent: Color,
-    val bg: Color,
-    val icon: Bitmap?
-)
+                        Column(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .background(Color(0xFF132D31))
+                                .cornerRadius(16.dp)
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .clickable(actionStartActivity(callIntent)),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (photoBitmap != null) {
+                                Image(
+                                    provider = ImageProvider(photoBitmap),
+                                    contentDescription = contact.name,
+                                    modifier = GlanceModifier.size(48.dp).cornerRadius(24.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(48.dp)
+                                        .background(Color(0xFF1F4E54))
+                                        .cornerRadius(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = contact.name.take(2).uppercase(),
+                                        style = TextStyle(
+                                            color = ColorProvider(Color.White),
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(modifier = GlanceModifier.height(6.dp))
+                            Text(
+                                text = contact.name,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = ColorProvider(Color.White),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                            )
+                        }
+                        if (index < quickContacts.lastIndex) {
+                            Spacer(modifier = GlanceModifier.width(8.dp))
+                        }
+                    }
+                }
+            }
+
+            // 3. THREE CUSTOMIZABLE APP PILLS (with real offline icons)
+            selectedApps.forEach { (pkg, label) ->
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+                val appIcon: Bitmap? = try {
+                    val d: Drawable = context.packageManager.getApplicationIcon(pkg)
+                    d.toBitmap(96, 96)
+                } catch (_: Exception) {
+                    null
+                }
+
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .background(Color(0xFF132D31))
+                        .cornerRadius(16.dp)
+                        .padding(horizontal = 16.dp)
+                        .let { mod ->
+                            if (launchIntent != null) mod.clickable(actionStartActivity(launchIntent))
+                            else mod
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (appIcon != null) {
+                        Image(
+                            provider = ImageProvider(appIcon),
+                            contentDescription = label,
+                            modifier = GlanceModifier.size(30.dp).cornerRadius(8.dp)
+                        )
+                        Spacer(modifier = GlanceModifier.width(12.dp))
+                    }
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(8.dp))
+            }
+
+            // 4. BOTTOM PERMANENT ROW: Messages (Big Text) + Phone (Dialer)
+            val smsIntent = Intent(context, SmsReaderActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val dialerIntent = Intent(Intent.ACTION_DIAL)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .height(60.dp)
+                        .background(Color(0xFF1B4349))
+                        .cornerRadius(16.dp)
+                        .clickable(actionStartActivity(smsIntent)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "💬 Messages",
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Text(
+                        text = "(Big Text)",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFFB2DFDB)),
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Column(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .height(60.dp)
+                        .background(Color(0xFF1B4349))
+                        .cornerRadius(16.dp)
+                        .clickable(actionStartActivity(dialerIntent)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "📞 Phone",
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Text(
+                        text = "(Dialer)",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFFB2DFDB)),
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+object TorchController {
+    var isTorchOn: Boolean = false
+        private set
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var autoOffRunnable: Runnable? = null
+
+    fun toggle(context: Context) {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = cm.cameraIdList.firstOrNull() ?: return
+        isTorchOn = !isTorchOn
+        cm.setTorchMode(cameraId, isTorchOn)
+
+        // Gentle haptic feedback
+        val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        vibrator?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
+
+        // Auto-off after 2.5 minutes (150,000 ms)
+        autoOffRunnable?.let { handler.removeCallbacks(it) }
+        if (isTorchOn) {
+            autoOffRunnable = Runnable {
+                isTorchOn = false
+                try { cm.setTorchMode(cameraId, false) } catch (_: Exception) {}
+            }.also { handler.postDelayed(it, 150_000L) }
+        }
+    }
+}
 
 class ToggleTorchAction : ActionCallback {
     override suspend fun onAction(
@@ -107,455 +337,7 @@ class ToggleTorchAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-        val torchCameraId = cameraManager?.cameraIdList?.firstOrNull { id ->
-            val chars = cameraManager.getCameraCharacteristics(id)
-            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
-            hasFlash && lensFacing == CameraCharacteristics.LENS_FACING_BACK
-        } ?: cameraManager?.cameraIdList?.firstOrNull { id ->
-            cameraManager.getCameraCharacteristics(id)
-                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        }
-
-        if (cameraManager == null || torchCameraId == null) {
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(context, "Flashlight not available on this device", Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
-
-        var nextState = false
-        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            val current = prefs[TORCH_ON_KEY] ?: false
-            nextState = !current
-            prefs.toMutablePreferences().apply {
-                this[TORCH_ON_KEY] = nextState
-            }
-        }
-
-        try {
-            cameraManager.setTorchMode(torchCameraId, nextState)
-        } catch (_: Exception) {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[TORCH_ON_KEY] = false
-                }
-            }
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(context, "Camera is currently in use", Toast.LENGTH_SHORT).show()
-            }
-        }
-
+        TorchController.toggle(context)
         SahayaGlanceWidget().update(context, glanceId)
-    }
-}
-
-class SahayaGlanceWidget : GlanceAppWidget() {
-
-    override val stateDefinition = PreferencesGlanceStateDefinition
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val dao = SahayaDatabase.getInstance(context).trustedContactDao()
-        val primaryContacts = dao.getPrimaryWidgetContactsOnce()
-        val emergencyContact = dao.getEmergencyContactOnce()
-        val settings = SahayaPreferences(context).settingsFlow.first()
-
-        val pm = context.packageManager
-        val resolvedApps = settings.enabledWidgetPackages.mapIndexedNotNull { index, pkg ->
-            val appInfo = try {
-                pm.getApplicationInfo(pkg, 0)
-            } catch (_: Exception) {
-                null
-            } ?: return@mapIndexedNotNull null
-            val label = pm.getApplicationLabel(appInfo).toString().trim().ifEmpty { pkg }
-            val (accent, bg) = SLOT_COLORS[index % SLOT_COLORS.size]
-            val iconBitmap = try {
-                drawableToBitmap(pm.getApplicationIcon(appInfo), 96)
-            } catch (_: Exception) {
-                null
-            }
-            ResolvedWidgetApp(
-                packageName = pkg,
-                label = label,
-                accent = accent,
-                bg = bg,
-                icon = iconBitmap
-            )
-        }
-
-        provideContent {
-            val prefs = currentState<androidx.datastore.preferences.core.Preferences>()
-            val isTorchOn = prefs[TORCH_ON_KEY] ?: false
-
-            SahayaWidgetContent(
-                context = context,
-                primaryContacts = primaryContacts,
-                emergencyContact = emergencyContact,
-                language = settings.promptLanguage,
-                apps = resolvedApps,
-                isTorchOn = isTorchOn
-            )
-        }
-    }
-}
-
-private fun launchIntentFor(context: Context, packageName: String, setupIntent: Intent): Intent {
-    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: setupIntent
-    return intent.apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-}
-
-private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
-    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    drawable.setBounds(0, 0, canvas.width, canvas.height)
-    drawable.draw(canvas)
-    return bitmap
-}
-
-private fun initialsFor(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size == 1 -> parts[0].take(2).uppercase()
-        else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
-    }
-}
-
-@Composable
-private fun SahayaWidgetContent(
-    context: Context,
-    primaryContacts: List<TrustedContact>,
-    emergencyContact: TrustedContact?,
-    language: PromptLanguage,
-    apps: List<ResolvedWidgetApp>,
-    isTorchOn: Boolean
-) {
-    val setupIntent = Intent(context, MainActivity::class.java).apply {
-        data = Uri.parse("sahaya://main/setup")
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-
-    val smsIntent = Intent(context, SmsReaderActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-
-    val sosAction: Action = if (emergencyContact != null) {
-        actionStartActivity(
-            ConfirmationActivity.createIntent(
-                context = context,
-                contactId = emergencyContact.id,
-                contactName = emergencyContact.displayName,
-                phoneNumber = emergencyContact.phoneNumber,
-                isEmergency = true,
-                language = language
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-        )
-    } else {
-        actionStartActivity(setupIntent)
-    }
-
-    val pillHeight = if (apps.size > 4) 48.dp else 56.dp
-
-    // Root Column kept strictly under 10 direct children (only 5!)
-    Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(CardWhite)
-            .cornerRadius(24.dp)
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Child 1: Top Header (Brand + Torch Toggle)
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
-                    text = "● Sahaya",
-                    style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = "100% Offline",
-                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                )
-            }
-
-            Box(
-                modifier = GlanceModifier
-                    .background(if (isTorchOn) TorchOnBg else TorchOffBg)
-                    .cornerRadius(14.dp)
-                    .clickable(actionRunCallback<ToggleTorchAction>())
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isTorchOn) "🔦 Torch ON" else "🔦 Torch",
-                    style = TextStyle(
-                        color = ColorProvider(if (isTorchOn) TorchOnText else TorchOffText),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-            }
-        }
-
-        // Child 2: Quick Call Section (label + 3 cards grouped together)
-        Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "QUICK CALL",
-                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    modifier = GlanceModifier.defaultWeight()
-                )
-                Text(
-                    text = "1-TAP DIRECT DIAL",
-                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                )
-            }
-
-            Row(
-                modifier = GlanceModifier.fillMaxWidth().height(80.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                QuickCallCard(context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                QuickCallCard(context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                QuickCallCard(context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-            }
-        }
-
-        // Child 3: Apps List (all 6 inside their own nested Column — no Spacer children!)
-        Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
-            if (apps.isEmpty()) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .background(OfflinePillBg)
-                        .cornerRadius(16.dp)
-                        .clickable(actionStartActivity(setupIntent))
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Tap to choose apps installed on this phone",
-                        style = TextStyle(color = ColorProvider(TextMuted), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    )
-                }
-            } else {
-                apps.take(6).forEachIndexed { index, app ->
-                    Box(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(top = if (index > 0) 6.dp else 0.dp)
-                    ) {
-                        AppPillRow(
-                            app = app,
-                            onClick = actionStartActivity(launchIntentFor(context, app.packageName, setupIntent)),
-                            modifier = GlanceModifier.fillMaxWidth().height(pillHeight)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Child 4: Built-in Big Text Messages Pill
-        Box(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .padding(top = 6.dp)
-        ) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .background(SmsBorder)
-                    .cornerRadius(16.dp)
-                    .padding(2.dp)
-                    .clickable(actionStartActivity(smsIntent)),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(SmsBg)
-                        .cornerRadius(14.dp)
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = GlanceModifier.size(30.dp).background(SmsBorder).cornerRadius(10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "✉",
-                            style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        )
-                    }
-                    Spacer(modifier = GlanceModifier.width(10.dp))
-                    Text(
-                        text = "Messages (Big Text)",
-                        maxLines = 1,
-                        style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    )
-                }
-            }
-        }
-
-        // Child 5: Bottom SOS Bar
-        Box(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-        ) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .background(SosRed)
-                    .cornerRadius(14.dp)
-                    .clickable(sosAction)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (emergencyContact != null) {
-                        "🛡 SOS • ${emergencyContact.displayName} (asks first)"
-                    } else {
-                        "🛡 SOS • Emergency Call (asks first)"
-                    },
-                    maxLines = 1,
-                    style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickCallCard(
-    context: Context,
-    contact: TrustedContact?,
-    borderColor: Color,
-    bgColor: Color,
-    language: PromptLanguage,
-    setupIntent: Intent,
-    modifier: GlanceModifier
-) {
-    val action = if (contact != null) {
-        actionStartActivity(
-            ConfirmationActivity.createIntent(
-                context = context,
-                contactId = contact.id,
-                contactName = contact.displayName,
-                phoneNumber = contact.phoneNumber,
-                isEmergency = contact.isEmergency,
-                language = language
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-        )
-    } else {
-        actionStartActivity(setupIntent)
-    }
-
-    Box(
-        modifier = modifier
-            .background(borderColor)
-            .cornerRadius(16.dp)
-            .padding(2.dp)
-            .clickable(action),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(bgColor)
-                .cornerRadius(14.dp)
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = GlanceModifier.size(30.dp).background(borderColor).cornerRadius(15.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (contact != null) initialsFor(contact.displayName) else "+",
-                    style = TextStyle(color = ColorProvider(SosWhite), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                )
-            }
-            Text(
-                text = contact?.displayName ?: "Add",
-                maxLines = 1,
-                modifier = GlanceModifier.padding(top = 4.dp),
-                style = TextStyle(color = ColorProvider(TextDark), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            )
-            Text(
-                text = if (contact != null) "CALL NOW" else "SETUP",
-                maxLines = 1,
-                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppPillRow(
-    app: ResolvedWidgetApp,
-    onClick: Action,
-    modifier: GlanceModifier
-) {
-    Box(
-        modifier = modifier
-            .background(app.accent)
-            .cornerRadius(16.dp)
-            .padding(2.dp)
-            .clickable(onClick),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(app.bg)
-                .cornerRadius(14.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (app.icon != null) {
-                Image(
-                    provider = ImageProvider(app.icon),
-                    contentDescription = app.label,
-                    modifier = GlanceModifier.size(32.dp).cornerRadius(10.dp)
-                )
-            } else {
-                Box(
-                    modifier = GlanceModifier.size(30.dp).background(app.accent).cornerRadius(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = initialsFor(app.label),
-                        style = TextStyle(color = ColorProvider(SosWhite), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    )
-                }
-            }
-            Spacer(modifier = GlanceModifier.width(12.dp))
-            Text(
-                text = app.label,
-                maxLines = 1,
-                style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            )
-        }
     }
 }
