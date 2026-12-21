@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_SMS" />
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />
@@ -41,6 +42,11 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.Sahaya"
             android:turnScreenOn="true" />
+
+        <activity
+            android:name=".ui.sms.SmsReaderActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Sahaya" />
 
         <receiver
             android:name=".widget.SahayaGlanceWidgetReceiver"
