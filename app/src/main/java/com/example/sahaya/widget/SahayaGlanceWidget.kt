@@ -261,6 +261,7 @@ private fun SahayaWidgetContent(
 
     val pillHeight = if (apps.size > 4) 48.dp else 56.dp
 
+    // Root Column kept strictly under 10 direct children (only 5!)
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -270,9 +271,9 @@ private fun SahayaWidgetContent(
         verticalAlignment = Alignment.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Header: Brand on Left, Torch Toggle on Top-Right
+        // Child 1: Top Header (Brand + Torch Toggle)
         Row(
-            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = GlanceModifier.defaultWeight()) {
@@ -305,127 +306,139 @@ private fun SahayaWidgetContent(
             }
         }
 
-        Spacer(modifier = GlanceModifier.height(6.dp))
-
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "QUICK CALL",
-                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                modifier = GlanceModifier.defaultWeight()
-            )
-            Text(
-                text = "1-TAP DIRECT DIAL",
-                style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            )
-        }
-
-        Spacer(modifier = GlanceModifier.height(6.dp))
-
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().height(80.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QuickCallCard(context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-            Spacer(modifier = GlanceModifier.width(8.dp))
-            QuickCallCard(context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-            Spacer(modifier = GlanceModifier.width(8.dp))
-            QuickCallCard(context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
-        }
-
-        Spacer(modifier = GlanceModifier.height(10.dp))
-
-        // Vertical stack of elongated pill buttons (uniform for 4 or 6 apps)
-        if (apps.isEmpty()) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .background(OfflinePillBg)
-                    .cornerRadius(16.dp)
-                    .clickable(actionStartActivity(setupIntent))
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Tap to choose apps installed on this phone",
-                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                )
-            }
-        } else {
-            apps.forEachIndexed { index, app ->
-                if (index > 0) Spacer(modifier = GlanceModifier.height(6.dp))
-                AppPillRow(
-                    app = app,
-                    onClick = actionStartActivity(launchIntentFor(context, app.packageName, setupIntent)),
-                    modifier = GlanceModifier.fillMaxWidth().height(pillHeight)
-                )
-            }
-        }
-
-        Spacer(modifier = GlanceModifier.height(6.dp))
-
-        // Built-in Big Text Messages Pill
-        Box(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(SmsBorder)
-                .cornerRadius(16.dp)
-                .padding(2.dp)
-                .clickable(actionStartActivity(smsIntent)),
-            contentAlignment = Alignment.CenterStart
-        ) {
+        // Child 2: Quick Call Section (label + 3 cards grouped together)
+        Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
             Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(SmsBg)
-                    .cornerRadius(14.dp)
-                    .padding(horizontal = 12.dp),
+                modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "QUICK CALL",
+                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                Text(
+                    text = "1-TAP DIRECT DIAL",
+                    style = TextStyle(color = ColorProvider(TextMuted), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().height(80.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QuickCallCard(context, primaryContacts.getOrNull(0), ContactBorder0, ContactBg0, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                QuickCallCard(context, primaryContacts.getOrNull(1), ContactBorder1, ContactBg1, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                QuickCallCard(context, primaryContacts.getOrNull(2), ContactBorder2, ContactBg2, language, setupIntent, GlanceModifier.defaultWeight().fillMaxHeight())
+            }
+        }
+
+        // Child 3: Apps List (all 6 inside their own nested Column — no Spacer children!)
+        Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
+            if (apps.isEmpty()) {
                 Box(
-                    modifier = GlanceModifier.size(30.dp).background(SmsBorder).cornerRadius(10.dp),
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .background(OfflinePillBg)
+                        .cornerRadius(16.dp)
+                        .clickable(actionStartActivity(setupIntent))
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "✉",
-                        style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        text = "Tap to choose apps installed on this phone",
+                        style = TextStyle(color = ColorProvider(TextMuted), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     )
                 }
-                Spacer(modifier = GlanceModifier.width(10.dp))
-                Text(
-                    text = "Messages (Big Text)",
-                    maxLines = 1,
-                    style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                )
+            } else {
+                apps.take(6).forEachIndexed { index, app ->
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(top = if (index > 0) 6.dp else 0.dp)
+                    ) {
+                        AppPillRow(
+                            app = app,
+                            onClick = actionStartActivity(launchIntentFor(context, app.packageName, setupIntent)),
+                            modifier = GlanceModifier.fillMaxWidth().height(pillHeight)
+                        )
+                    }
+                }
             }
         }
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
-
-        // Bottom SOS Bar
+        // Child 4: Built-in Big Text Messages Pill
         Box(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .background(SosRed)
-                .cornerRadius(14.dp)
-                .clickable(sosAction)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
+                .padding(top = 6.dp)
         ) {
-            Text(
-                text = if (emergencyContact != null) {
-                    "🛡 SOS • ${emergencyContact.displayName} (asks first)"
-                } else {
-                    "🛡 SOS • Emergency Call (asks first)"
-                },
-                maxLines = 1,
-                style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            )
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(SmsBorder)
+                    .cornerRadius(16.dp)
+                    .padding(2.dp)
+                    .clickable(actionStartActivity(smsIntent)),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .background(SmsBg)
+                        .cornerRadius(14.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = GlanceModifier.size(30.dp).background(SmsBorder).cornerRadius(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✉",
+                            style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    Spacer(modifier = GlanceModifier.width(10.dp))
+                    Text(
+                        text = "Messages (Big Text)",
+                        maxLines = 1,
+                        style = TextStyle(color = ColorProvider(TextDark), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+
+        // Child 5: Bottom SOS Bar
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .background(SosRed)
+                    .cornerRadius(14.dp)
+                    .clickable(sosAction)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (emergencyContact != null) {
+                        "🛡 SOS • ${emergencyContact.displayName} (asks first)"
+                    } else {
+                        "🛡 SOS • Emergency Call (asks first)"
+                    },
+                    maxLines = 1,
+                    style = TextStyle(color = ColorProvider(SosWhite), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                )
+            }
         }
     }
 }
@@ -483,10 +496,10 @@ private fun QuickCallCard(
                     style = TextStyle(color = ColorProvider(SosWhite), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 )
             }
-            Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
                 text = contact?.displayName ?: "Add",
                 maxLines = 1,
+                modifier = GlanceModifier.padding(top = 4.dp),
                 style = TextStyle(color = ColorProvider(TextDark), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             )
             Text(
