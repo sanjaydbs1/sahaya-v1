@@ -1,6 +1,7 @@
 package com.example.sahaya
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
@@ -172,6 +173,8 @@ private fun CaregiverSetupScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var showAppPicker by remember { mutableStateOf(false) }
+    var appWarning by remember { mutableStateOf<String?>(null) }
     var quickContacts by remember { mutableStateOf<List<QuickContact>>(emptyList()) }
     var selectedApps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var directCallEnabled by remember { mutableStateOf(true) }
@@ -479,12 +482,42 @@ private fun CaregiverSetupScreen(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF132D31))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Widget App Pills (${selectedApps.size}/3)",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Widget App Pills (${selectedApps.size}/3)",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = {
+                                if (selectedApps.size >= 3) {
+                                    appWarning = "Maximum 3 app pills allowed. Remove one first."
+                                } else {
+                                    appWarning = null
+                                    showAppPicker = true
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F545A))
+                        ) {
+                            Text("+ Add", color = Color.White)
+                        }
+                    }
+
+                    if (appWarning != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            appWarning!!,
+                            color = Color(0xFFF59E0B),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         "Changes update the home-screen widget immediately.",
@@ -502,6 +535,7 @@ private fun CaregiverSetupScreen(
                             Text(label, color = Color.White, fontSize = 16.sp)
                             TextButton(onClick = {
                                 selectedApps = selectedApps.toMutableList().apply { removeAt(idx) }
+                                appWarning = null
                                 persistAndRefreshWidget()
                             }) {
                                 Text("Remove", color = Color(0xFFF87171))
@@ -551,5 +585,69 @@ private fun CaregiverSetupScreen(
                 }
             }
         }
+    }
+    if (showAppPicker) {
+        val installedApps = remember {
+            val pm = context.packageManager
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            pm.queryIntentActivities(mainIntent, 0)
+                .map { ri ->
+                    val pkg = ri.activityInfo.packageName
+                    val label = ri.loadLabel(pm).toString()
+                    pkg to label
+                }
+                .filter { (pkg, _) -> pkg != context.packageName }
+                .distinctBy { (pkg, _) -> pkg }
+                .sortedBy { (_, label) -> label.lowercase() }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAppPicker = false },
+            containerColor = Color(0xFF132D31),
+            title = {
+                Text("Select App Shortcut", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(installedApps.size) { index ->
+                        val (pkg, label) = installedApps[index]
+                        val alreadyAdded = selectedApps.any { it.first == pkg }
+                        TextButton(
+                            onClick = {
+                                if (!alreadyAdded && selectedApps.size < 3) {
+                                    selectedApps = selectedApps + (pkg to label)
+                                    appWarning = null
+                                    persistAndRefreshWidget()
+                                    showAppPicker = false
+                                }
+                            },
+                            enabled = !alreadyAdded,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (alreadyAdded) Color(0xFF6B8E92) else Color.White,
+                                    fontSize = 16.sp
+                                )
+                                if (alreadyAdded) {
+                                    Text("Added", color = Color(0xFFFBBF24), fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppPicker = false }) {
+                    Text("Close", color = Color(0xFFFBBF24))
+                }
+            }
+        )
     }
 }
