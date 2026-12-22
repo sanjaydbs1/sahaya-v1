@@ -40,7 +40,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.sahaya.CaregiverSetupActivity
 import com.example.sahaya.R
-import com.example.sahaya.SmsReaderActivity
+import com.example.sahaya.ui.sms.SmsReaderActivity
 import com.example.sahaya.data.QuickContact
 import com.example.sahaya.data.SahayaDataStore
 import kotlinx.coroutines.flow.first
