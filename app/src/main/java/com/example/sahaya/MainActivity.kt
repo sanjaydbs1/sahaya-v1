@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sahaya.data.SahayaDataStore
 import com.example.sahaya.data.SahayaPrefs
+import com.example.sahaya.ui.sms.SmsReaderActivity
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
