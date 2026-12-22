@@ -35,16 +35,12 @@
         </activity>
 
         <activity
-            android:name=".ui.confirm.ConfirmationActivity"
-            android:excludeFromRecents="true"
+            android:name=".CaregiverSetupActivity"
             android:exported="false"
-            android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:theme="@style/Theme.Sahaya"
-            android:turnScreenOn="true" />
+            android:theme="@style/Theme.Sahaya" />
 
         <activity
-            android:name=".ui.sms.SmsReaderActivity"
+            android:name=".SmsReaderActivity"
             android:exported="false"
             android:theme="@style/Theme.Sahaya" />
 
