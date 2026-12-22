@@ -1,4 +1,4 @@
-package com.example.sahaya
+package com.example.sahaya.ui.sms
 
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
