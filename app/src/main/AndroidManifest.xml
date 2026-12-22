@@ -40,7 +40,7 @@
             android:theme="@style/Theme.Sahaya" />
 
         <activity
-            android:name=".SmsReaderActivity"
+            android:name=".ui.sms.SmsReaderActivity"
             android:exported="false"
             android:theme="@style/Theme.Sahaya" />
 
