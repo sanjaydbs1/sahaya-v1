@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -38,7 +39,6 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.sahaya.CaregiverSetupActivity
-import com.example.sahaya.ConfirmationActivity
 import com.example.sahaya.R
 import com.example.sahaya.SmsReaderActivity
 import com.example.sahaya.data.QuickContact
@@ -70,7 +70,7 @@ class SahayaGlanceWidget : GlanceAppWidget() {
     private fun WidgetContent(
         context: Context,
         quickContacts: List<QuickContact>,
-        selectedApps: List<Pair<String, String>>, // packageName to label
+        selectedApps: List<Pair<String, String>>,
         isTorchOn: Boolean
     ) {
         val setupIntent = Intent(context, CaregiverSetupActivity::class.java)
@@ -79,7 +79,7 @@ class SahayaGlanceWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(Color(0xFF0A1B1E)) // 100% solid dark teal base
+                .background(Color(0xFF0A1B1E))
                 .cornerRadius(20.dp)
                 .padding(14.dp)
         ) {
@@ -88,7 +88,6 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                 modifier = GlanceModifier.fillMaxWidth().padding(bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Live TextClock (Time only, updates natively with zero battery drain)
                 val clockViews = RemoteViews(context.packageName, R.layout.widget_clock_only)
                 Box(
                     modifier = GlanceModifier
@@ -98,7 +97,6 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                     AndroidRemoteViews(remoteViews = clockViews)
                 }
 
-                // Oversized Torch Bar
                 val torchBg = if (isTorchOn) Color(0xFFF59E0B) else Color(0xFF14222B)
                 val torchFg = if (isTorchOn) Color(0xFF0D1B1E) else Color.White
                 Row(
@@ -129,9 +127,8 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     quickContacts.forEachIndexed { index, contact ->
-                        val callIntent = Intent(context, ConfirmationActivity::class.java).apply {
-                            putExtra("CONTACT_NAME", contact.name)
-                            putExtra("CONTACT_NUMBER", contact.number)
+                        val callIntent = Intent(Intent.ACTION_DIAL).apply {
+                            data = Uri.parse("tel:${contact.number}")
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         val photoBitmap: Bitmap? = contact.photoPath?.let { path ->
@@ -316,11 +313,9 @@ object TorchController {
         isTorchOn = !isTorchOn
         cm.setTorchMode(cameraId, isTorchOn)
 
-        // Gentle haptic feedback
         val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         vibrator?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
 
-        // Auto-off after 2.5 minutes (150,000 ms)
         autoOffRunnable?.let { handler.removeCallbacks(it) }
         if (isTorchOn) {
             autoOffRunnable = Runnable {
