@@ -47,6 +47,7 @@ import com.example.sahaya.CaregiverSetupActivity
 import com.example.sahaya.R
 import com.example.sahaya.data.QuickContact
 import com.example.sahaya.data.SahayaDataStore
+import com.example.sahaya.ui.call.QuickCallConfirmActivity
 import com.example.sahaya.ui.sms.SmsReaderActivity
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -59,6 +60,7 @@ class SahayaGlanceWidget : GlanceAppWidget() {
         val prefs = SahayaDataStore.load(context).first()
         val quickContacts = prefs.quickContacts.take(3)
         val selectedApps = prefs.selectedApps.take(3)
+        val directCallEnabled = prefs.directCallEnabled
 
         provideContent {
             val glancePrefs = currentState<Preferences>()
@@ -68,7 +70,8 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                     context = context,
                     quickContacts = quickContacts,
                     selectedApps = selectedApps,
-                    isTorchOn = isTorchOn
+                    isTorchOn = isTorchOn,
+                    directCallEnabled = directCallEnabled
                 )
             }
         }
@@ -79,7 +82,8 @@ class SahayaGlanceWidget : GlanceAppWidget() {
         context: Context,
         quickContacts: List<QuickContact>,
         selectedApps: List<Pair<String, String>>,
-        isTorchOn: Boolean
+        isTorchOn: Boolean,
+        directCallEnabled: Boolean
     ) {
         val setupIntent = Intent(context, CaregiverSetupActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -128,15 +132,18 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                 }
             }
 
-            // 2. DYNAMIC QUICK CALL ROW (1-3 contacts, hide blanks)
+            // 2. DYNAMIC QUICK CALL ROW (1-3 contacts, voice confirmation gate)
             if (quickContacts.isNotEmpty()) {
                 Row(
                     modifier = GlanceModifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     quickContacts.forEachIndexed { index, contact ->
-                        val callIntent = Intent(Intent.ACTION_DIAL).apply {
-                            data = Uri.parse("tel:${contact.number}")
+                        val callIntent = Intent(context, QuickCallConfirmActivity::class.java).apply {
+                            putExtra(QuickCallConfirmActivity.EXTRA_NAME, contact.name)
+                            putExtra(QuickCallConfirmActivity.EXTRA_NUMBER, contact.number)
+                            putExtra(QuickCallConfirmActivity.EXTRA_PHOTO_PATH, contact.photoPath)
+                            putExtra(QuickCallConfirmActivity.EXTRA_DIRECT_CALL, directCallEnabled)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         val photoBitmap: Bitmap? = contact.photoPath?.let { path ->
