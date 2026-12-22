@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -31,8 +33,11 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.*
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -40,21 +45,24 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.sahaya.CaregiverSetupActivity
 import com.example.sahaya.R
-import com.example.sahaya.ui.sms.SmsReaderActivity
 import com.example.sahaya.data.QuickContact
 import com.example.sahaya.data.SahayaDataStore
+import com.example.sahaya.ui.sms.SmsReaderActivity
 import kotlinx.coroutines.flow.first
 import java.io.File
 
 class SahayaGlanceWidget : GlanceAppWidget() {
 
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = SahayaDataStore.load(context).first()
         val quickContacts = prefs.quickContacts.take(3)
         val selectedApps = prefs.selectedApps.take(3)
-        val isTorchOn = TorchController.isTorchOn
 
         provideContent {
+            val glancePrefs = currentState<Preferences>()
+            val isTorchOn = glancePrefs[booleanPreferencesKey("torch_on")] ?: TorchController.isTorchOn
             GlanceTheme {
                 WidgetContent(
                     context = context,
@@ -132,8 +140,21 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         val photoBitmap: Bitmap? = contact.photoPath?.let { path ->
-                            val file = File(path)
-                            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                            try {
+                                val file = File(path)
+                                if (file.exists()) {
+                                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    BitmapFactory.decodeFile(file.absolutePath, opts)
+                                    var sample = 1
+                                    while (opts.outWidth / sample > 128 || opts.outHeight / sample > 128) sample *= 2
+                                    BitmapFactory.decodeFile(
+                                        file.absolutePath,
+                                        BitmapFactory.Options().apply { inSampleSize = sample }
+                                    )?.let { Bitmap.createScaledBitmap(it, 128, 128, true) }
+                                } else null
+                            } catch (_: Exception) {
+                                null
+                            }
                         }
 
                         Column(
@@ -235,8 +256,10 @@ class SahayaGlanceWidget : GlanceAppWidget() {
             // 4. BOTTOM PERMANENT ROW: Messages (Big Text) + Phone (Dialer)
             val smsIntent = Intent(context, SmsReaderActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val dialerIntent = Intent(Intent.ACTION_DIAL)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val dialerIntent = Intent(Intent.ACTION_DIAL).apply {
+                data = Uri.parse("tel:")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
 
             Row(
                 modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp),
@@ -273,66 +296,4 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .defaultWeight()
                         .height(60.dp)
-                        .background(Color(0xFF1B4349))
-                        .cornerRadius(16.dp)
-                        .clickable(actionStartActivity(dialerIntent)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "📞 Phone",
-                        style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    Text(
-                        text = "(Dialer)",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFB2DFDB)),
-                            fontSize = 12.sp
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-object TorchController {
-    var isTorchOn: Boolean = false
-        private set
-
-    private val handler = Handler(Looper.getMainLooper())
-    private var autoOffRunnable: Runnable? = null
-
-    fun toggle(context: Context) {
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = cm.cameraIdList.firstOrNull() ?: return
-        isTorchOn = !isTorchOn
-        cm.setTorchMode(cameraId, isTorchOn)
-
-        val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        vibrator?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
-
-        autoOffRunnable?.let { handler.removeCallbacks(it) }
-        if (isTorchOn) {
-            autoOffRunnable = Runnable {
-                isTorchOn = false
-                try { cm.setTorchMode(cameraId, false) } catch (_: Exception) {}
-            }.also { handler.postDelayed(it, 150_000L) }
-        }
-    }
-}
-
-class ToggleTorchAction : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters
-    ) {
-        TorchController.toggle(context)
-        SahayaGlanceWidget().update(context, glanceId)
-    }
-}
+                        .background(Color(0xFF1B43
