@@ -296,4 +296,73 @@ class SahayaGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .defaultWeight()
                         .height(60.dp)
-                        .background(Color(0xFF1B43
+                        .background(Color(0xFF1B4349))
+                        .cornerRadius(16.dp)
+                        .clickable(actionStartActivity(dialerIntent)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "📞 Phone",
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Text(
+                        text = "(Dialer)",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFFB2DFDB)),
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+object TorchController {
+    var isTorchOn: Boolean = false
+        private set
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var autoOffRunnable: Runnable? = null
+
+    fun toggle(context: Context) {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = cm.cameraIdList.firstOrNull() ?: return
+        isTorchOn = !isTorchOn
+        cm.setTorchMode(cameraId, isTorchOn)
+
+        try {
+            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            vibrator?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: Exception) {}
+
+        autoOffRunnable?.let { handler.removeCallbacks(it) }
+        if (isTorchOn) {
+            autoOffRunnable = Runnable {
+                isTorchOn = false
+                try { cm.setTorchMode(cameraId, false) } catch (_: Exception) {}
+            }.also { handler.postDelayed(it, 150_000L) }
+        }
+    }
+}
+
+class ToggleTorchAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        TorchController.toggle(context)
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[booleanPreferencesKey("torch_on")] = TorchController.isTorchOn
+            }
+        }
+        SahayaGlanceWidget().update(context, glanceId)
+    }
+}
